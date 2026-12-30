@@ -1,0 +1,10 @@
+pandas>=2.0
+kagglehub
+jupyter
+matplotlib
+pytest
+
+# only for notebooks 03 to 05
+transformers>=5.9
+accelerate
+torch
