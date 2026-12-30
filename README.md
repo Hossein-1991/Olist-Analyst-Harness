@@ -1,89 +1,215 @@
 # Olist Analyst Harness
 
-An AI agent that answers business questions about real e-commerce data, and an
-experiment that measures how much the **harness** around the model helps.
+**Can an AI analyst be trusted with business data, and can simple code around it
+make it more reliable?**
 
-A harness is the ordinary code around a language model: it describes the data,
-runs the code the model writes, returns the result, and checks for mistakes.
+In this project, a language model (Qwen3.5-9B) answers questions about a real online
+shop, such as *"What was our revenue in March 2018?"*. It writes Python code, my
+program runs the code, and the model reads the result and answers.
 
-**Question:** AI analysts often make *silent errors*: the code runs, there is no
-warning, but the number is wrong. Can clear definitions and automatic checks
-reduce them?
+The model often gives answers that look fine but are wrong. I built two ways to
+reduce these mistakes and measured whether they work.
 
-## Result
+**The short answer:** on the questions I used while building, the score doubled from
+8 to 16 out of 20. On 20 new questions, it only rose from 10 to 12.
 
-![Correct answers of four harness versions in both exams](images/results.png)
+**Contents:** [The problem](#1-the-problem-wrong-answers-that-look-right) ·
+[What a harness is](#2-what-a-harness-is) ·
+[The two improvements](#3-the-two-improvements) ·
+[The test](#4-how-i-tested-it) ·
+[Results](#5-results) ·
+[What I learned](#6-what-i-learned) ·
+[Limits](#7-limits) ·
+[Code](#8-the-code) ·
+[Run it](#9-run-it-yourself)
 
-Four versions of the harness, the same model (Qwen3.5-9B), 20 questions per exam,
-one run per question.
+## 1. The problem: wrong answers that look right
 
-| Version | Practice exam: correct | Final exam: correct | Final exam: silent errors |
-|---|---|---|---|
-| basic | 8 | 10 | 10 |
-| + definitions | 15 | 9 | 11 |
-| + checks | 13 | 12 | 8 |
-| + both | 16 | 12 | 8 |
+When code crashes, you see an error and fix it. The dangerous case is code that runs
+without any error and prints a wrong number. I call this a **silent error**.
 
-I used the practice exam to find mistakes and to design the checks. The final exam
-has 20 new questions, and I did not change the harness after it.
+Here is a small example. One order has 3 items and was paid in 2 parts, 40 by card
+and 20 by voucher, so the customer paid **60**. To analyse the order, you join the
+items table with the payments table:
 
-**On the practice exam, the full harness doubled the score (8 to 16). On new
-questions, the gain was only 2 of 20 (10 to 12), which could be luck.** Without the
-second exam, I would have reported a result that was far too good.
+| Item | Payment | Paid |
+|---|---|---|
+| pen | card | 40 |
+| pen | voucher | 20 |
+| book | card | 40 |
+| book | voucher | 20 |
+| bag | card | 40 |
+| bag | voucher | 20 |
 
-## What I learned
+Every item is paired with every payment. If you now add up the "Paid" column, you
+get **180** instead of 60. There is no warning.
 
-- **A reminder at the right moment can work better than an instruction at the
-  start.** With both parts, the model answered 3 of 3 questions about months
-  correctly, and 0 of 3 with the definitions alone. It had the rule in its
-  instructions, but only followed it after a check gave a warning.
-- **Definitions can also do harm.** The model sometimes used the revenue
-  definition in questions that were not about revenue.
-- **Checks can block a correct answer.** In the practice exam, a warning that
-  kept repeating stopped the model from answering. Now each type of check warns
-  at most twice per question.
-- **New questions bring new mistakes.** In the final exam the model filtered one
-  table with rows from another table in a different order, and joined on columns
-  that never match. No check looked for that.
+The same mistake on the real data, for March 2018, gives 1,475,600 instead of
+1,159,652: 27% too much.
 
-## How it works
+### The data and its traps
+
+The data comes from Olist, an online marketplace in Brazil. It has about 100,000
+orders from 2016 to 2018, in several connected tables (orders, items, payments,
+reviews, customers, products, sellers).
+
+I looked for places where normal-looking code gives a wrong number, and found four
+types of traps:
+
+| Trap | Example from the data |
+|---|---|
+| **Double counting** | Joining items with payments repeats the payments, as shown above |
+| **Unclear words** | `customer_id` is different for every order. If you use it to count customers who came back, you get 0. The correct number is 2,997 |
+| **Incomplete months** | September 2018 has only 16 orders because the data ends there. It looks as if sales collapsed |
+| **Lost rows** | 775 orders have no items. They disappear when you join the two tables, which changes averages and percentages |
+
+## 2. What a harness is
+
+A language model can only read and write text. It cannot open a file or run code.
+The **harness** is the ordinary program around the model that does this for it.
 
 ```mermaid
 flowchart LR
-    Q[Question] --> M[Qwen writes code]
-    M --> S[Sandbox runs the code]
-    S --> C[Checks look for silent errors]
-    C -->|result + warnings| M
+    Q[Question] --> M[Model writes code]
+    M --> S[Harness runs the code]
+    S -->|result| M
     M --> A[Answer]
 ```
 
-The model gets at most 8 steps. The four versions differ in only two parts:
+For each question, the harness does the following:
 
-**Definitions** are three sentences in the instructions, for example: "Revenue is
-the sum of item prices in orders with status 'delivered'."
+1. It tells the model which tables and columns exist, and how to reply.
+2. The model writes Python code.
+3. The harness runs the code in a **sandbox**, a separate process, so that broken or
+   endless code cannot stop the whole program.
+4. It sends the printed result, or the error message, back to the model.
+5. The model either writes new code or gives its final answer. After 8 steps, the
+   harness stops.
 
-**Checks** watch the pandas joins and groupings while the model's code runs:
+This is the **basic harness**. It is the starting point for the comparison.
 
-| Check | Warns when |
+## 3. The two improvements
+
+### Definitions: tell the model what words mean
+
+"Revenue" can mean everything customers paid, or only the prices of delivered
+products. Both can be calculated correctly, so the model has to be told which one I
+mean. I added three short rules to its instructions:
+
+- **Revenue** is the sum of item prices in delivered orders, without freight.
+- **A customer** is identified by `customer_unique_id`, not by `customer_id`.
+- **Months:** only January 2017 to August 2018 are complete. Use only these months
+  for comparisons and monthly averages.
+
+### Checks: warn the model when a calculation looks wrong
+
+A check is a small piece of code that watches the model's joins and groupings while
+they run. There are three:
+
+| Check | It warns when |
 |---|---|
-| Double counting | a join repeats rows on both sides |
-| Lost rows | a join drops rows, although nothing was filtered |
-| Incomplete months | a calculation per month includes nearly empty months |
+| Double counting | a join repeats rows from both tables |
+| Lost rows | a join drops rows, although nobody filtered the table |
+| Incomplete months | a calculation per month includes months with almost no orders |
 
-A check only adds a note to the result. The model decides what to do with it. This
-is a real example from the practice exam:
+A check does not correct anything. It only adds a note to the result, and the model
+decides what to do. This is a real example, slightly shortened:
 
 ```
 total_freight    125608.3
 
-CHECK - Double counting: in a join on 'order_id', 275 keys have several rows in
-BOTH tables, so their rows were multiplied. [...]
+CHECK - Double counting: in a join on 'order_id', 275 keys have several rows
+in BOTH tables, so their rows were multiplied. Sums and averages over the
+result can be wrong.
 ```
 
-After the second warning, the model rewrote its code and found the correct value,
-79644.9.
+The model then explained the problem in its own words, rewrote the code and found
+the correct value, 79,644.90. It needed to see the warning twice.
 
-## Code map
+**The difference:** a check finds a *wrong calculation*. A definition prevents a
+*wrong meaning*.
+
+## 4. How I tested it
+
+**Four versions.** To see what each improvement does, I tested the same model with
+four versions of the harness:
+
+| Version | Definitions | Checks |
+|---|---|---|
+| Basic | no | no |
+| + definitions | yes | no |
+| + checks | no | yes |
+| + both | yes | yes |
+
+**Questions with known answers.** I used 20 business questions per exam. Six are
+ordinary questions, and 14 contain one of the traps. The correct answers were
+calculated in Python and compared with a second calculation in SQL.
+
+**Two exams.** This is the most important part of the test:
+
+- The **practice exam** was used to find the model's mistakes and to design the
+  checks. A good score here proves little, because the harness was built around these
+  questions.
+- The **final exam** has 20 new questions. I ran it once and did not change the
+  harness afterwards. This is the fair test.
+
+In machine learning, these are called the development set and the test set.
+
+## 5. Results
+
+![Correct answers of the four versions in both exams](images/results.png)
+
+| Version | Practice exam: correct | Final exam: correct | Final exam: silent errors |
+|---|---|---|---|
+| Basic | 8 of 20 | 10 of 20 | 10 |
+| + definitions | 15 of 20 | 9 of 20 | 11 |
+| + checks | 13 of 20 | **12 of 20** | **8** |
+| + both | 16 of 20 | **12 of 20** | **8** |
+
+**How to read this:** in the practice exam (blue), both improvements seem to help a
+lot. In the final exam (orange), most of that gain is gone. The versions with checks
+are still the best, but only by 2 questions, which could be luck.
+
+Without the final exam, I would have reported that my harness doubles the score. That
+would have been wrong.
+
+## 6. What I learned
+
+**A warning at the right moment can work better than a rule at the start.** The final
+exam has three questions about months. With the definitions alone, the model got none
+of them right, although the rule about complete months was in its instructions. When
+a check also warned about incomplete months, it got all three right.
+
+**Definitions can also cause mistakes.** The model sometimes used the revenue rule
+where it did not belong. One question asked for the average price of *all* orders, and
+the model counted only the delivered ones.
+
+**Too many warnings are harmful.** In the practice exam, the model once had the
+correct answer, but the same warning came back every time. It kept changing its code
+until it ran out of steps. Now each type of check warns at most twice per question.
+
+**The model finds new ways to be wrong.** In the final exam, it tried to select
+customers from one state by comparing two tables row by row, although the rows are in
+a different order. Only 12% of the selected orders were really from that state, but
+the revenue looked normal. None of my checks looks for this.
+
+## 7. Limits
+
+- Each exam has only 20 questions, so one question is worth 5 percentage points.
+- I tested one model on one dataset, with one run per question.
+- Both exams were written for this project and contain the same four types of traps.
+  The results say nothing about other kinds of mistakes.
+- The double-counting check never gave a warning in the final exam, so I do not know
+  whether it helps on new questions.
+
+**Ideas for later:** checks for the new mistakes (tested on a third set of questions),
+several runs per question, other models, and an outside benchmark such as
+[DABstep](https://huggingface.co/spaces/adyen/DABstep).
+
+## 8. The code
+
+The notebooks explain the project step by step, so they are the best place to start.
+Notebooks 03 to 05 show the real conversations with the model.
 
 ```
 Olist-Analyst-Harness/
@@ -101,7 +227,7 @@ Olist-Analyst-Harness/
 │   ├── run_exam.py                # lets one harness version take an exam, saves the logs
 │   ├── grading.py                 # grades answers: correct, trap, wrong or no answer
 │   ├── compare.py                 # compares the results of several versions
-│   └── make_chart.py              # grades both exams and draws the chart above
+│   └── make_chart.py              # grades both exams and draws the chart
 ├── notebooks/
 │   ├── 01_know_the_data.ipynb     # step 1: the tables, their links and the traps in them
 │   ├── 02_the_exam.ipynb          # step 2: the questions, the answers and the grader
@@ -116,54 +242,44 @@ Olist-Analyst-Harness/
 ├── results/                       # practice exam: every conversation, one file per version
 │   └── final/                     # final exam: the same
 ├── images/
-│   └── results.png                # the chart above
+│   └── results.png                # the results chart
 ├── data/                          # put the CSV files here (not uploaded to GitHub)
 ├── requirements.txt               # Python packages
 └── LICENSE                        # MIT licence for the code
 ```
 
-## Run it
+## 9. Run it yourself
 
 ```
 git clone https://github.com/Hossein-1991/Olist-Analyst-Harness
 cd Olist-Analyst-Harness
 pip install -r requirements.txt
-python -m pytest                   # no GPU and no download needed
-python -m exam.make_chart          # grades the saved results again, no GPU needed
+```
+
+**Without a GPU** you can run the tests, grade the saved answers again and draw the
+chart, and use notebooks 01 and 02:
+
+```
+python -m pytest
+python -m exam.make_chart
 jupyter notebook
 ```
 
-The code uses the CSV files in `data/` if they are there, and otherwise downloads
-them from Kaggle. Notebooks 03, 04 and 05 run Qwen3.5-9B and need a GPU with about
-24 GB of memory, such as the L4 in Google Colab. They load the saved answers from `results/`; delete those files
-if you want the model to answer again.
+**With a GPU** you can also let the model answer questions, in notebooks 03 to 05. It
+needs about 24 GB of GPU memory, such as the L4 in Google Colab. These notebooks load
+the saved answers from `results/`. Delete those files if you want the model to answer
+again.
+
+The data is downloaded from Kaggle automatically, unless the CSV files are already in
+`data/`.
 
 **Safety:** the sandbox protects against crashes and endless loops, not against
-attacks. Run the agent in Colab or Docker, not directly on your own computer.
-
-## Limits
-
-- 20 questions per exam is small: one question is 5 percentage points.
-- One model, one dataset and one run per question.
-- Both exams were written for this project and cover the same five types of traps.
-- The double-counting check never gave a warning in the final exam, so its value on
-  new questions is unknown.
-- The sentence "always follow them" above the definitions may be one reason why the
-  model used them too often. I did not test another wording.
-
-## Ideas for later
-
-- New checks for the mistakes in the final exam: a join without any match, and a
-  filter that uses rows from another table. They would need a third set of questions.
-- Several runs per question and other models, to separate real effects from luck.
-- An outside benchmark such as [DABstep](https://huggingface.co/spaces/adyen/DABstep).
+attacks. Run the model's code in Colab or Docker, not directly on your own computer.
 
 ## Licence and data
 
-The code has an MIT licence.
-
-
+The code has an MIT licence. The data is the
 [Brazilian E-Commerce Public Dataset by Olist](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce),
-licence CC BY-NC-SA 4.0 (non-commercial). The data is not included in this repo. An
-older version of the dataset has 100,000 reviews instead of 99,224, which slightly
+licence CC BY-NC-SA 4.0 (non-commercial). It is not included in this repo. The results
+use the version with 99,224 reviews. An older version has 100,000, which slightly
 changes the answers to the review questions.
