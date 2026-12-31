@@ -36,7 +36,7 @@ def run_exam(version, questions, model, sandbox, instructions, folder):
     return {int(k): v for k, v in logs.items()}
 
 
-def run_exam_together(version, questions, model, sandbox, instructions, folder, review=False):
+def run_exam_together(version, questions, model, sandbox, instructions, folder, **settings):
     """The same, but many questions at the same time, which is much faster.
 
     `seconds` is the time since the previous question was done. Only the sum over
@@ -46,7 +46,7 @@ def run_exam_together(version, questions, model, sandbox, instructions, folder, 
     logs = load_logs(file, model)
     todo = {str(q.id): q.text for q in questions if str(q.id) not in logs}
     last = time.time()
-    for number, log in run_many(todo, model, sandbox, instructions, review=review):
+    for number, log in run_many(todo, model, sandbox, instructions, **settings):
         log["seconds"] = round(time.time() - last, 1)  # time since the previous one was done
         last = time.time()
         logs[number] = log

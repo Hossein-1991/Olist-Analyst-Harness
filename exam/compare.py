@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from exam.grading import grade_exam
@@ -54,3 +55,43 @@ def by_change(results, before, after):
     good_before, good_after = table[before] == "correct", table[after] == "correct"
     return {"fixed": list(table.index[~good_before & good_after]),
             "broken": list(table.index[good_before & ~good_after])}
+
+
+# ---------- several runs per version ----------
+
+def load_runs(folder, versions, runs, questions, tables):
+    """Like load_results, for files such as v1_run2.json. Adds a column `run`."""
+    parts = []
+    for run in runs:
+        names = {f"{version}_run{run}": version for version in versions}
+        part = load_results(folder, list(names), questions, tables)
+        parts.append(part.assign(version=part["version"].map(names), run=run))
+    return pd.concat(parts, ignore_index=True)
+
+
+def score_per_run(results):
+    """Correct answers: one row per version, one column per run, and the average."""
+    correct = results.assign(correct=results["result"] == "correct")
+    table = correct.pivot_table(index="version", columns="run", values="correct", aggfunc="sum", sort=False)
+    table.columns = [f"run {run}" for run in table.columns]
+    return table.assign(average=table.mean(axis=1))
+
+
+def share_correct(results):
+    """For every question and version: in which share of the runs was it correct?"""
+    correct = results.assign(correct=results["result"] == "correct")
+    return correct.pivot_table(index="id", columns="version", values="correct", aggfunc="mean", sort=False)
+
+
+def difference(results, before, after, repeats=10_000):
+    """How many more questions does `after` get right, and how sure are we?
+
+    Returns the average difference and a 95% interval (bootstrap): we draw the
+    questions again and again at random, and look how much the difference
+    changes. If the interval contains 0, the difference may be luck.
+    """
+    shares = share_correct(results)
+    change = (shares[after] - shares[before]).to_numpy(dtype=float)
+    draws = np.random.default_rng(0).choice(change, size=(repeats, len(change)))
+    low, high = np.percentile(draws.sum(axis=1), [2.5, 97.5])
+    return round(change.sum(), 1), round(low, 1), round(high, 1)

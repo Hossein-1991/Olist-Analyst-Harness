@@ -10,12 +10,18 @@ VERSIONS = {
 }
 
 
-def set_up(name, model, tables):
-    """Prepare the model and return the settings that run_exam_together needs."""
+def set_up(name, model, tables, seed=None):
+    """Prepare the model and return the settings that run_exam_together needs.
+
+    With a `seed`, the model makes small random choices. Different seeds give
+    different runs, which shows how much of a result is luck.
+    """
     improved = VERSIONS[name]["improved"]
     model.thinking = VERSIONS[name]["thinking"]
+    model.seed = seed
     return {
         "sandbox": Sandbox(tables, checks=True, more_checks=improved),
         "instructions": build_instructions(tables, definitions=True, version=2 if improved else 1),
         "review": improved,
+        "announce_end": improved,
     }

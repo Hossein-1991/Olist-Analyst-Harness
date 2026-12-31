@@ -2,6 +2,7 @@
 import pandas as pd
 import pytest
 
+from exam.compare import difference, score_per_run
 from exam.questions import Question
 from exam.run_exam import run_exam_together
 from harness.agent import run_agent
@@ -128,3 +129,24 @@ def test_warnings_are_counted_per_question(sandbox, tmp_path):
     logs = run_exam_together("v", questions, model, sandbox, "", tmp_path)
     for log in logs.values():
         assert sum("Useless group" in m["content"] for m in log["messages"]) == 2
+
+
+# ---------- last step and several runs ----------
+
+def test_model_is_told_when_one_reply_is_left(sandbox):
+    model = PretendModel({"How many?": [code("print(1)"), code("print(20)"), "ANSWER: 20"]})
+    log = run_agent("How many?", model, sandbox, "", max_steps=3, announce_end=True)
+    told = ["one reply left" in m["content"] for m in log["messages"]]
+    assert told == [False, False, False, False, False, True, False]
+    assert log["answer"] == "20"
+
+
+def test_difference_between_versions():
+    def rows(version, right, run):
+        return [{"version": version, "run": run, "id": i, "result": "correct" if i < right else "wrong"} for i in range(40)]
+
+    results = pd.DataFrame(rows("old", 10, 1) + rows("new", 30, 1) + rows("old", 10, 2) + rows("new", 32, 2))
+    assert score_per_run(results).loc["new"].tolist() == [30, 32, 31]
+    average, low, high = difference(results, "old", "new")
+    assert average == 21 and 0 < low < 21 < high
+    assert difference(results, "old", "old") == (0, 0, 0)

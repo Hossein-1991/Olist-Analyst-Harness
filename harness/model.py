@@ -19,6 +19,7 @@ class QwenModel:
         self.max_new_tokens = max_new_tokens
         self.thinking = thinking
         self.batch_size = batch_size
+        self.seed = None  # set a number to get a different, but repeatable, run
         # padding on the left, so that all conversations in a batch end together
         self.tokenizer = AutoTokenizer.from_pretrained(name, padding_side="left")
         self.model = AutoModelForCausalLM.from_pretrained(
@@ -83,10 +84,10 @@ class QwenModel:
         inputs = self.tokenizer(
             prompts, return_tensors="pt", padding=True, add_special_tokens=False
         ).to(self.model.device)
-        if self.thinking:
+        if self.thinking or self.seed is not None:
             # Settings that Qwen recommends for thinking about code. The fixed
             # seed makes the random choices the same in every run.
-            torch.manual_seed(0)
+            torch.manual_seed(self.seed or 0)
             choice = {"do_sample": True, "temperature": 0.6, "top_p": 0.95, "top_k": 20}
         else:
             choice = {"do_sample": False}  # always take the most likely word

@@ -1,7 +1,7 @@
 # Olist Analyst Harness
 
 > **This branch contains version 2, which is still being tested.** The results below
-> are from version 1. See `notebooks/06_version_2.ipynb`.
+> are from version 1. See notebooks 06 and 07.
 
 **Can an AI analyst be trusted with business data, and can simple code around it
 make it more reliable?**
@@ -296,7 +296,8 @@ Olist-Analyst-Harness/
 │   ├── 03_basic_harness.ipynb     # step 3: Qwen takes the exam (needs a GPU)
 │   ├── 04_definitions_and_checks.ipynb  # steps 4 and 5: four versions compared (needs a GPU)
 │   ├── 05_final_exam.ipynb        # step 6: new questions, the fair test (needs a GPU)
-│   └── 06_version_2.ipynb         # step 7: version 2 on all 40 old questions (needs a GPU)
+│   ├── 06_version_2.ipynb         # step 7: version 2 on all 40 old questions (needs a GPU)
+│   └── 07_second_final_exam.ipynb # step 8: 40 new questions, three runs per version (needs a GPU)
 ├── tests/
 │   ├── test_data.py               # tests data.py on tiny made-up tables
 │   ├── test_grading.py            # tests the grader and both exams
@@ -304,7 +305,8 @@ Olist-Analyst-Harness/
 │   ├── test_agent.py              # tests the loop and the sandbox with a pretend model
 │   └── test_version_2.py          # tests the parts added in version 2
 ├── results/                       # practice exam: every conversation, one file per version
-│   └── final/                     # final exam: the same
+│   ├── final/                     # final exam: the same
+│   └── version_2_practice/        # version 2: the 40 old questions, one file per setting
 ├── images/
 │   └── results.png                # the results chart
 ├── data/                          # put the CSV files here (not uploaded to GitHub)
