@@ -306,7 +306,8 @@ Olist-Analyst-Harness/
 │   └── test_version_2.py          # tests the parts added in version 2
 ├── results/                       # practice exam: every conversation, one file per version
 │   ├── final/                     # final exam: the same
-│   └── version_2_practice/        # version 2: the 40 old questions, one file per setting
+│   ├── version_2_practice/        # version 2: the 40 old questions, one file per setting
+│   └── second_final/              # second final exam: nine files, three runs of three versions
 ├── images/
 │   └── results.png                # the results chart
 ├── data/                          # put the CSV files here (not uploaded to GitHub)
