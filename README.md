@@ -1,5 +1,8 @@
 # Olist Analyst Harness
 
+> **This branch contains version 2, which is still being tested.** The results below
+> are from version 1. See `notebooks/06_version_2.ipynb`.
+
 **Can an AI analyst be trusted with business data, and can simple code around it
 make it more reliable?**
 
@@ -274,6 +277,8 @@ Olist-Analyst-Harness/
 │   ├── definitions.py             # what "revenue", "customer" and "month" mean here
 │   ├── prompt.py                  # the instructions and table descriptions for the model
 │   ├── model.py                   # loads Qwen and sends it messages
+│   ├── more_checks.py             # version 2: three more checks
+│   ├── versions.py                # the four settings compared for version 2
 │   ├── checks.py                  # warns about double counting, lost rows and incomplete months
 │   ├── sandbox.py                 # runs the model's code in a separate process
 │   └── agent.py                   # the loop: ask the model, run its code, show the result
@@ -289,12 +294,14 @@ Olist-Analyst-Harness/
 │   ├── 02_the_exam.ipynb          # step 2: the questions, the answers and the grader
 │   ├── 03_basic_harness.ipynb     # step 3: Qwen takes the exam (needs a GPU)
 │   ├── 04_definitions_and_checks.ipynb  # steps 4 and 5: four versions compared (needs a GPU)
-│   └── 05_final_exam.ipynb        # step 6: new questions, the fair test (needs a GPU)
+│   ├── 05_final_exam.ipynb        # step 6: new questions, the fair test (needs a GPU)
+│   └── 06_version_2.ipynb         # step 7: version 2 on all 40 old questions (needs a GPU)
 ├── tests/
 │   ├── test_data.py               # tests data.py on tiny made-up tables
 │   ├── test_grading.py            # tests the grader and both exams
 │   ├── test_checks.py             # tests the three checks and the definitions
-│   └── test_agent.py              # tests the loop and the sandbox with a pretend model
+│   ├── test_agent.py              # tests the loop and the sandbox with a pretend model
+│   └── test_version_2.py          # tests the parts added in version 2
 ├── results/                       # practice exam: every conversation, one file per version
 │   └── final/                     # final exam: the same
 ├── images/

@@ -46,3 +46,11 @@ def correct_by_trap(results):
 def by_question(results):
     """Every question in one row, to see what each version changed."""
     return results.pivot(index="id", columns="version", values="result")[list(results["version"].unique())]
+
+
+def by_change(results, before, after):
+    """Which questions did a change fix, and which did it break?"""
+    table = by_question(results)
+    good_before, good_after = table[before] == "correct", table[after] == "correct"
+    return {"fixed": list(table.index[~good_before & good_after]),
+            "broken": list(table.index[good_before & ~good_after])}

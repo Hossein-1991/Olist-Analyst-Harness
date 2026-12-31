@@ -43,6 +43,10 @@ if os.path.exists("checks.py"):
     checks.install(tables)
 with open("code.py", encoding="utf-8") as f:
     code = f.read()
+if os.path.exists("more_checks.py"):
+    import more_checks
+    more_checks.install()
+    more_checks.check_filters(code, set(tables))
 try:
     exec(compile(code, "code.py", "exec"), variables)
     if "checks" in sys.modules:
@@ -56,34 +60,35 @@ except Exception as error:
 
 
 class Sandbox:
-    def __init__(self, tables, timeout=60, checks=False):
+    def __init__(self, tables, timeout=60, checks=False, more_checks=False):
         self.timeout = timeout
-        self.new_question()
         self._temp = tempfile.TemporaryDirectory()  # deleted automatically
         self.folder = Path(self._temp.name)
         (self.folder / "runner.py").write_text(RUNNER, encoding="utf-8")
         with open(self.folder / "tables.pkl", "wb") as f:
             pickle.dump(tables, f)
-        if checks:
+        if checks or more_checks:
             shutil.copy(Path(__file__).with_name("checks.py"), self.folder)
+        if more_checks:
+            shutil.copy(Path(__file__).with_name("more_checks.py"), self.folder)
 
-    def new_question(self):
-        """Forget which warnings were shown. The agent calls this at the start."""
-        self.shown = Counter()
-
-    def limit_warnings(self, notes):
+    def limit_warnings(self, notes, shown):
         """Leave out checks that already warned MAX_WARNINGS times.
 
         Without a limit, a warning the model cannot get rid of keeps it busy
         until it runs out of steps, even if its answer is already correct.
         """
         kinds = {note: note.split(":")[0] for note in notes}  # e.g. "CHECK - Lost rows"
-        allowed = [note for note in notes if self.shown[kinds[note]] < MAX_WARNINGS]
-        self.shown.update({kinds[note] for note in allowed})  # once per run
+        allowed = [note for note in notes if shown[kinds[note]] < MAX_WARNINGS]
+        shown.update({kinds[note] for note in allowed})  # once per run
         return allowed
 
-    def run(self, code):
-        """Run `code` and return what it printed, or a clear error message."""
+    def run(self, code, shown=None):
+        """Run `code` and return what it printed, or a clear error message.
+
+        `shown` counts the warnings a question has already seen. The agent keeps
+        one counter per question, because many questions can share a sandbox.
+        """
         (self.folder / "code.py").write_text(code, encoding="utf-8")
         notes_file = self.folder / "notes.txt"
         notes_file.unlink(missing_ok=True)
@@ -107,5 +112,5 @@ class Sandbox:
         if len(output) > MAX_OUTPUT:
             output = output[:MAX_OUTPUT] + "\n... (output cut)"
         notes = notes_file.read_text(encoding="utf-8").splitlines() if notes_file.exists() else []
-        notes = self.limit_warnings(notes)
+        notes = self.limit_warnings(notes, Counter() if shown is None else shown)
         return "\n".join([output, "", *notes, CHECK_HELP]) if notes else output

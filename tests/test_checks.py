@@ -1,4 +1,6 @@
 """Test the checks through the sandbox, on small made-up tables."""
+from collections import Counter
+
 import pandas as pd
 import pytest
 
@@ -18,11 +20,6 @@ PAYMENTS = pd.DataFrame({"order_id": [0, 0, 1], "paid": [15, 15, 30]})
 @pytest.fixture(scope="module")
 def sandbox():
     return Sandbox({"orders": ORDERS, "items": ITEMS, "payments": PAYMENTS}, checks=True)
-
-
-@pytest.fixture(autouse=True)
-def start_new_question(sandbox):
-    sandbox.new_question()
 
 
 @pytest.mark.parametrize("code", [
@@ -78,12 +75,11 @@ def test_notes_do_not_stay_for_the_next_run(sandbox):
 
 def test_each_check_warns_at_most_twice_per_question(sandbox):
     double = "print(len(items.merge(payments, on='order_id')))"
-    sandbox.new_question()
-    assert ["Double counting" in sandbox.run(double) for _ in range(3)] == [True, True, False]
-    # another type of check can still warn, and a new question starts again
-    assert "Lost rows" in sandbox.run("print(len(orders.merge(items, on='order_id')))")
-    sandbox.new_question()
-    assert "Double counting" in sandbox.run(double)
+    shown = Counter()
+    assert ["Double counting" in sandbox.run(double, shown) for _ in range(3)] == [True, True, False]
+    # another type of check can still warn, and another question has its own counter
+    assert "Lost rows" in sandbox.run("print(len(orders.merge(items, on='order_id')))", shown)
+    assert "Double counting" in sandbox.run(double, Counter())
 
 
 def test_checks_are_off_by_default():

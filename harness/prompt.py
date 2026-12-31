@@ -1,6 +1,6 @@
 """Build the instructions the model gets before every question."""
 from harness.data import LINKS
-from harness.definitions import DEFINITIONS
+from harness.definitions import DEFINITIONS, DEFINITIONS_V2
 
 BASIC = """You are a data analyst for Olist, an online marketplace in Brazil.
 Answer the user's question by writing Python code that uses pandas.
@@ -40,9 +40,14 @@ def describe_tables(tables):
     return "\n".join(lines)
 
 
-def build_instructions(tables, definitions=False):
+def build_instructions(tables, definitions=False, version=1):
     parts = [BASIC, describe_tables(tables)]
-    if definitions:
+    if definitions and version == 2:
+        rules = "\n".join(f"- {text}" for text in DEFINITIONS_V2.values())
+        parts.append(
+            "\nBUSINESS DEFINITIONS (use a definition only if the question uses that word)\n" + rules
+        )
+    elif definitions:
         rules = "\n".join(f"- {text}" for text in DEFINITIONS.values())
         parts.append("\nBUSINESS DEFINITIONS (always follow them)\n" + rules)
     return "\n".join(parts)
