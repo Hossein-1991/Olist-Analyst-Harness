@@ -19,16 +19,35 @@ it that prevents or catches some of these mistakes, and I measured how well it w
 
 About 1 in 9 answers is still wrong, so a person should check important results.
 
-**Contents:** [The problem](#1-the-problem-wrong-answers-that-look-right) ·
-[What the harness does](#2-what-the-harness-does) ·
-[Version 1](#3-version-1-definitions-and-checks) ·
-[The first test](#4-the-first-test-a-disappointment) ·
-[Version 2](#5-version-2-learning-from-the-mistakes) ·
-[The second test](#6-the-second-test-a-real-improvement) ·
-[What I learned](#7-what-i-learned) ·
-[Limits](#8-limits) ·
-[Code](#9-the-code) ·
-[Run it](#10-run-it-yourself)
+All experiments ran on **one NVIDIA L4 GPU with 24 GB of memory** in Google Colab, the
+largest GPU I could use. The questions, all answers and the exact settings are in this
+repo, so the results can serve as a [baseline](#9-setup-and-baseline) for further
+research.
+
+### The project in 8 steps
+
+| Step | What I did | What came out | Notebook |
+|---|---|---|---|
+| 1 | Studied the data and looked for places where normal code gives a wrong number | Four types of traps | [01](notebooks/01_know_the_data.ipynb) |
+| 2 | Wrote an exam of 20 business questions with verified answers | A way to measure how good the model is | [02](notebooks/02_the_exam.ipynb) |
+| 3 | Built the basic harness and let the model take the exam | 8 of 20 correct, 12 wrong without any warning | [03](notebooks/03_basic_harness.ipynb) |
+| 4, 5 | Added definitions and checks: **version 1** | 16 of 20 correct on the same questions | [04](notebooks/04_definitions_and_checks.ipynb) |
+| 6 | Tested version 1 on 20 new questions | Only 12 of 20 correct | [05](notebooks/05_final_exam.ipynb) |
+| 7 | Studied the mistakes and built **version 2** | 36 of the 40 old questions correct | [06](notebooks/06_version_2.ipynb) |
+| 8 | Tested both versions on 40 new questions, three times each | Version 1: 74%, version 2: **89%** | [07](notebooks/07_second_final_exam.ipynb) |
+
+**Contents:** [1 The problem](#1-the-problem-wrong-answers-that-look-right) ·
+[2 What the harness does](#2-what-the-harness-does) ·
+[3 Version 1](#3-version-1-definitions-and-checks) ·
+[4 The first test](#4-the-first-test-a-disappointment) ·
+[5 Version 2](#5-version-2-learning-from-the-mistakes) ·
+[6 The second test](#6-the-second-test-a-real-improvement) ·
+[7 What I learned](#7-what-i-learned) ·
+[8 Limits](#8-limits) ·
+[9 Setup and baseline](#9-setup-and-baseline) ·
+[10 The code](#10-the-code) ·
+[11 Run it](#11-run-it-yourself) ·
+[12 Small dictionary](#12-small-dictionary)
 
 ## 1. The problem: wrong answers that look right
 
@@ -200,6 +219,19 @@ tables, and found the correct value: **79,644.90**.
 ordinary, and most contain one of the traps. The correct answers were calculated in
 Python and compared with a second calculation in SQL.
 
+**Grading.** Every answer gets one of four results. The program does this automatically
+by comparing the answer with the correct value:
+
+| Result | Meaning |
+|---|---|
+| Correct | The right answer (small rounding differences are allowed) |
+| Trap | Exactly the wrong number that the typical mistake gives |
+| Wrong | Any other wrong answer |
+| No answer | The model did not give an answer |
+
+"Trap" and "wrong" together are the **silent errors**: the model gives an answer, and
+nothing shows that it is false.
+
 **Two exams with 20 questions each.** This is the most important part of the test:
 
 - The **practice exam** was used to find the model's mistakes and to design the
@@ -234,23 +266,57 @@ would have been wrong.
 
 ## 5. Version 2: learning from the mistakes
 
-I read every wrong answer in the final exam, looked for the cause, and changed the
-harness:
+I read every wrong answer that version 1 gave in the final exam, looked for the cause,
+and changed the harness in five ways.
+
+### Change 1: better definitions
 
 | What went wrong | What I changed |
 |---|---|
-| The model used the revenue rule in questions that were not about revenue | The instructions now say: use a definition **only if the question uses that word** |
-| It used item prices when the question asked for the amount *paid* | A **new definition** for "amount paid" |
-| It knew the rule about customers, but still counted `customer_id` | A **clearer definition** that says how to get the right column |
-| It joined product IDs with category names. Nothing matched, and it answered 0 | **New check:** a join finds no matches at all |
-| It filtered one table with rows from another table, which are in a different order | **New check:** a filter uses another table |
-| It grouped by a column where every group has only one row | **New check:** a grouping that changes nothing |
-| It gave an answer without comparing it with the question again | A **final review**: the model must check its last code once more before the answer counts |
+| The model used the revenue rule in questions that were not about revenue | Instead of "always follow them", the instructions now say: use a definition **only if the question uses that word** |
+| The question asked for the amount *paid*, but the model added up item prices | A **new definition**: the amount paid is the sum of the payments, and it is not the same as revenue |
+| The model knew the rule about customers, but still counted `customer_id` | A **clearer definition**: never count or group by `customer_id`, and how to get the right column |
 
-I also tested the model's **thinking mode**, in which it reasons before each reply, and
-fixed a small problem: the model now gets a message when it has only one reply left.
+### Change 2: three new checks
 
-This is how version 2 works:
+| Check | Example of the mistake | What the warning says |
+|---|---|---|
+| **No matches** | The model joined product IDs with category names. No row matched, and it answered 0 | These two columns do not contain the same kind of data |
+| **Row order** | The model filtered the orders table by the state in the customers table. But row 5 of one table is not the same customer as row 5 of the other. Only 12% of the selected orders were really from that state | The rows of these tables are not in the same order. Join them first |
+| **Useless group** | The model grouped the orders by `customer_id` to get the average number of orders per customer. Every group has exactly one order, so the average is always 1 | Every group has only one row. Is this the right column? |
+
+Together with the three checks of version 1, there are now six.
+
+### Change 3: a final review
+
+When the model gives an answer, the harness does not accept it immediately. It repeats
+the question and asks the model to check its last code:
+
+1. Does the code use the table and column that the question asks about?
+2. If the question uses a word from the definitions, does the code follow the definition?
+3. Does the code use a filter or a definition that the question did not ask for?
+4. Were the tables joined on columns that belong together?
+
+The model can then send corrected code or confirm its answer. This happens once per
+question.
+
+**A real example:** "How many orders were paid with more than one payment type?" The
+model first answered 2,961. That is the number of orders with more than one *payment*,
+and two payments by credit card are still only one *type*. After the review, it noticed
+the difference and corrected its answer to **2,246**, which is right.
+
+### Change 4: a message before the last reply
+
+The model has at most 8 replies per question. In one practice question it had already
+found the right numbers, but had no reply left to give the answer. Now the harness tells
+it when only one reply is left.
+
+### Change 5: thinking mode
+
+Qwen can "think" before it replies: it writes down its reasoning first, and only then
+the code or the answer. This takes more time, so I tested version 2 with and without it.
+
+### All parts together
 
 ```mermaid
 flowchart LR
@@ -264,11 +330,25 @@ flowchart LR
     R --> F[Final answer]
 ```
 
+### First look: the old questions
+
+I had now read the mistakes in both exams, so their 40 questions became practice
+questions:
+
+| Setting | Correct |
+|---|---|
+| Version 1 | 31 of 40 |
+| Version 1 with thinking | 32 of 40 |
+| Version 2 without thinking | 36 of 40 |
+| Version 2 with thinking | 36 of 40 |
+
+This looked promising. But version 1 had looked promising too, so I did not trust this
+result and prepared a new test.
+
 ## 6. The second test: a real improvement
 
-I had already read the mistakes in both old exams, so they could not be used as a fair
-test anymore. They became practice questions, and I needed a new final exam. This time
-I made the test stricter:
+A fair test needs questions that were not used to build the harness. This time I also
+made the test stricter:
 
 - **40 new questions.** They were written without using any result of version 2, and
   [published](https://github.com/Hossein-1991/Olist-Analyst-Harness/commit/faa71a9)
@@ -290,9 +370,13 @@ I made the test stricter:
 | **Version 2 with thinking** | 37 | 35 | 35 | **35.7 of 40** | **13 of 120** | 41 min |
 
 **How sure is this?** Version 2 with thinking answers 6 more questions correctly than
-version 1. The 95% interval goes from 2.3 to 10 questions. It does not contain 0, so
-luck alone is an unlikely explanation. Even the worst run of version 2 is better than
-the best run of version 1.
+version 1. But with 40 other questions, the gain could be larger or smaller. To estimate
+this, I let the computer draw 40 questions at random from the exam, 10,000 times (some
+questions appear twice, others not at all), and looked at the gain each time. In 95% of
+the draws, it was between **2.3 and 10 questions**. This range does not contain 0, so
+luck alone is an unlikely explanation. (This method is called *bootstrap*.)
+
+Also, even the worst run of version 2 is better than the best run of version 1.
 
 Version 2 was better in every group of questions:
 
@@ -339,16 +423,97 @@ promised day looks late. Version 2 with thinking made this mistake in all three 
 - I tested one model on one dataset.
 - All exams were written for this project and contain the same four types of traps. The
   results say nothing about other kinds of mistakes.
-- Version 2 contains several changes, and I did not test each one alone. The three new
-  checks gave a warning only 3 times in the second final exam, so most of the gain
-  probably comes from the better definitions and the final review.
+- Version 2 contains several changes, and I did not test each one alone.
+- The three new checks gave a warning in only 2 of 240 conversations in the second final
+  exam, and both answers were correct anyway. So I have no evidence that the new checks
+  help. Most of the gain probably comes from the better definitions and the final review.
 - I did not run the basic harness on the 40 new questions, so I do not know the full
   distance from the basic harness to version 2.
 
 **Ideas for later:** test every change alone, other models, and an outside benchmark
 such as [DABstep](https://huggingface.co/spaces/adyen/DABstep).
 
-## 9. The code
+## 9. Setup and baseline
+
+This section has everything you need to compare your own work with these results.
+
+### Hardware
+
+Every answer of the model was produced on **one NVIDIA L4 GPU (24 GB)** in Google Colab.
+This was the largest GPU I could use, and the project reached its limit:
+
+- The model files alone have a size of about 19 GB.
+- In the second final exam, 8 questions were answered at the same time at first. Then
+  the GPU ran out of memory, and the program continued with 4.
+
+So these are results for **a small model on a single 24 GB GPU**. A larger GPU would
+allow larger models and more runs. I could not test that.
+
+### Settings
+
+| Setting | First test (steps 3 to 6) | Second final exam (step 8) |
+|---|---|---|
+| Model | Qwen3.5-9B, not trained or changed | the same |
+| Number format | bfloat16 (16 bits per number, not compressed further) | the same |
+| Runs per question | 1 | 3 |
+| Random choices | none, always the most likely word | small: temperature 0.6, top_p 0.95, top_k 20, seeds 1, 2 and 3 |
+| Questions at the same time | 1 | 8, and 4 after the memory ran out |
+| Replies per question | at most 8 | at most 8 |
+| Length of a reply | at most 1,024 tokens | the same, plus up to 2,048 tokens for thinking |
+| Time limit for the model's code | 60 seconds | the same |
+| Same warning per question | no limit in the practice exam, then at most 2 times | at most 2 times |
+
+In step 7 (the old questions), every setting was run once, with 8 questions at the same
+time. There were random choices only in thinking mode.
+
+The software was the newest version of the `transformers` library at that time (5.9 or
+later). I did not record the exact number.
+
+### Baseline numbers
+
+40 new questions, three runs, so 120 answers per version:
+
+| | Version 1 | Version 2 without thinking | Version 2 with thinking |
+|---|---|---|---|
+| **Correct answers** | 74.2% | 87.5% | **89.2%** |
+| Silent errors | 24.2% | 11.7% | 10.8% |
+| No answer | 1.7% | 0.8% | 0% |
+| GPU time per question | 18 seconds | 26 seconds | 62 seconds |
+| Tokens per question | 5,600 | 8,400 | 10,200 |
+
+If you want one number to beat, take **87.5%** for a fast version and **89.2%** without a
+time limit.
+
+### Test your own version
+
+You can test another model with the same harness and the same questions:
+
+```python
+from exam.compare import load_runs, score_per_run
+from exam.run_exam import run_exam_together
+from exam.second_final_questions import SECOND_FINAL_QUESTIONS
+from harness.data import download, load_tables
+from harness.model import QwenModel
+from harness.versions import set_up
+
+tables = load_tables(download())
+model = QwenModel("name-of-another-model")   # a chat model from Hugging Face
+
+for run in [1, 2, 3]:
+    settings = set_up("v2_no_thinking", model, tables, seed=run)
+    run_exam_together(f"mine_run{run}", SECOND_FINAL_QUESTIONS, model, folder="results/mine", **settings)
+
+print(score_per_run(load_runs("results/mine", ["mine"], [1, 2, 3], SECOND_FINAL_QUESTIONS, tables)))
+```
+
+To test another harness, change the instructions in `harness/prompt.py`, the checks, or
+the settings in `harness/versions.py`.
+
+**Please keep the comparison fair:** if you read the mistakes in these 40 questions and
+improve your version with them, they are practice questions for you, too. Then you need
+new questions, as I did.
+
+## 10. The code
 
 The notebooks explain the project step by step, so they are the best place to start.
 Notebooks 03 to 07 show real results and conversations with the model.
@@ -399,7 +564,7 @@ Olist-Analyst-Harness/
 └── LICENSE                        # MIT licence for the code
 ```
 
-## 10. Run it yourself
+## 11. Run it yourself
 
 ```
 git clone https://github.com/Hossein-1991/Olist-Analyst-Harness
@@ -426,6 +591,24 @@ The data is downloaded from Kaggle automatically, unless the CSV files are alrea
 
 **Safety:** the sandbox protects against crashes and endless loops, not against
 attacks. Run the model's code in Colab or Docker, not directly on your own computer.
+
+## 12. Small dictionary
+
+| Word | Meaning in this project |
+|---|---|
+| **Language model** | An AI program that reads text and writes text. Here: Qwen3.5-9B, with about 9 billion learned numbers |
+| **Token** | A piece of a word. Models read and write tokens, so their work is counted in tokens |
+| **Join** | Putting two tables together with a shared column, such as the order number |
+| **Silent error** | A wrong answer without any error message or warning |
+| **Trap** | A place in the data where normal-looking code gives a wrong number |
+| **Sandbox** | A separate process that runs the model's code, so that a crash does not stop the program |
+| **Definition** | A rule in the instructions that says what a business word means |
+| **Check** | A function that watches the model's code while it runs and warns about risky steps |
+| **Practice exam** | Questions used to improve the harness. In machine learning: development set |
+| **Final exam** | New questions, used only to measure. In machine learning: test set |
+| **Run** | The model answers the whole exam once |
+| **Seed** | A number that controls the random choices, so that a run can be repeated |
+| **Baseline** | A result that others can compare their own result with |
 
 ## Licence and data
 
