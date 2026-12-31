@@ -1,6 +1,7 @@
 """The second final exam: 40 new questions for version 2.
 
-These questions were written before anyone had seen a result of version 2.
+These questions were written without using any result of version 2, and
+published before the test.
 Questions 41 to 46 come from the project owner, who only thought about what a
 shop manager wants to know. The mix of traps is the same as in the older exams.
 """
