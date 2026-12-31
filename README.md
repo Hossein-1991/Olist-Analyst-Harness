@@ -14,7 +14,7 @@ reduce these mistakes and measured whether they work.
 8 to 16 out of 20. On 20 new questions, it only rose from 10 to 12.
 
 **Contents:** [The problem](#1-the-problem-wrong-answers-that-look-right) ·
-[What a harness is](#2-what-a-harness-is) ·
+[What the harness does](#2-what-the-harness-does) ·
 [The two improvements](#3-the-two-improvements) ·
 [The test](#4-how-i-tested-it) ·
 [Results](#5-results) ·
@@ -63,30 +63,56 @@ types of traps:
 | **Incomplete months** | September 2018 has only 16 orders because the data ends there. It looks as if sales collapsed |
 | **Lost rows** | 775 orders have no items. They disappear when you join the two tables, which changes averages and percentages |
 
-## 2. What a harness is
+## 2. What the harness does
 
-A language model can only read and write text. It cannot open a file or run code.
-The **harness** is the ordinary program around the model that does this for it.
+The model has never seen the shop's data, and it cannot open files or run code. The
+harness stands between the model and the data. Its job is to take a business question,
+let the model work on it, and return an answer.
+
+### The questions
+
+These are typical questions that a manager might ask. Some are ordinary, and some
+contain one of the traps from section 1:
+
+| Type | Example question |
+|---|---|
+| Ordinary | How many orders were placed in 2017? |
+| Double counting | What is the total freight value of all orders that were paid at least partly with a voucher? |
+| Unclear words | How many customers have placed more than one order? |
+| Incomplete months | In which month was our revenue lowest? |
+| Lost rows | What is the average number of items per order, over all canceled orders? |
+
+The model sees only the question. It is not told that there is a trap.
+
+### From question to answer
 
 ```mermaid
 flowchart LR
     Q[Question] --> M[Model writes code]
     M --> S[Harness runs the code]
-    S -->|result| M
+    S -->|result or error| M
     M --> A[Answer]
 ```
 
-For each question, the harness does the following:
+This is what happened with the voucher question:
 
-1. It tells the model which tables and columns exist, and how to reply.
-2. The model writes Python code.
-3. The harness runs the code in a **sandbox**, a separate process, so that broken or
-   endless code cannot stop the whole program.
-4. It sends the printed result, or the error message, back to the model.
-5. The model either writes new code or gives its final answer. After 8 steps, the
-   harness stops.
+1. **The harness describes the data.** It sends the model the question, the names of
+   all tables and columns, and how the tables are connected.
+2. **The model writes Python code** to calculate the freight value.
+3. **The harness runs the code** in a separate process (a sandbox), so broken code
+   cannot stop the whole program.
+4. **The code fails.** The harness sends the error message back, and the model repairs
+   its code.
+5. **The new code works** and prints 125,608.30. The model gives this as its answer.
 
-This is the **basic harness**. It is the starting point for the comparison.
+The harness allows at most 8 rounds per question and saves the whole conversation.
+
+The harness did its job here: it helped the model repair a crash. But the answer is
+**wrong**. The correct value is 79,644.90. The model joined items with payments and
+counted some freight values several times. Nothing crashed, so nobody noticed.
+
+This simple version is called the **basic harness**. The next section shows how I
+tried to catch such mistakes.
 
 ## 3. The two improvements
 
@@ -101,19 +127,35 @@ mean. I added three short rules to its instructions:
 - **Months:** only January 2017 to August 2018 are complete. Use only these months
   for comparisons and monthly averages.
 
-### Checks: warn the model when a calculation looks wrong
+### Checks: look for suspicious steps while the code runs
 
-A check is a small piece of code that watches the model's joins and groupings while
-they run. There are three:
+A wrong number does not look wrong. But the *steps* that lead to it often leave
+traces. For example, after a bad join there are more rows than there should be.
 
-| Check | It warns when |
-|---|---|
-| Double counting | a join repeats rows from both tables |
-| Lost rows | a join drops rows, although nobody filtered the table |
-| Incomplete months | a calculation per month includes months with almost no orders |
+A check is a small Python function that looks for such a trace. It runs automatically
+each time the model's code joins or groups tables. If it finds something suspicious,
+the harness writes a warning below the result.
 
-A check does not correct anything. It only adds a note to the result, and the model
-decides what to do. This is a real example, slightly shortened:
+```mermaid
+flowchart LR
+    M[Model writes code] --> S[Harness runs the code]
+    S --> C{Is a step suspicious?}
+    C -->|no| R[Result]
+    C -->|yes| W[Result + warning]
+    R --> M
+    W --> M
+```
+
+There are three checks:
+
+| Check | What it looks at | When it warns |
+|---|---|---|
+| **Double counting** | Every join of two tables | The same order has several rows in *both* tables, so its rows are multiplied |
+| **Lost rows** | Every join of two tables | Some rows have no partner in the other table and disappear |
+| **Incomplete months** | Every calculation per month | It includes months with almost no orders, such as September 2018 |
+
+**The voucher question again, now with checks.** The model wrote the same wrong code,
+but this time it saw more than the number:
 
 ```
 total_freight    125608.3
@@ -123,11 +165,25 @@ in BOTH tables, so their rows were multiplied. Sums and averages over the
 result can be wrong.
 ```
 
-The model then explained the problem in its own words, rewrote the code and found
-the correct value, 79,644.90. It needed to see the warning twice.
+In plain words: 275 orders have several items *and* several payments, so their freight
+was counted more than once. At first the model changed its code but kept the same
+mistake. After a second warning it understood the problem, stopped joining the two
+tables, and found the correct value: **79,644.90**.
 
-**The difference:** a check finds a *wrong calculation*. A definition prevents a
-*wrong meaning*.
+**What a check cannot do:**
+
+- It does not know the correct answer. It only says that a step looks risky.
+- It does not change the code. The model decides whether the warning matters.
+- It can be wrong. Sometimes losing rows is harmless, and then the model should ignore
+  the warning.
+
+### Why both are needed
+
+| | Definitions | Checks |
+|---|---|---|
+| **When** | Before the model starts | While its code is running |
+| **Prevents or finds** | A wrong *meaning* | A wrong *calculation* |
+| **Example** | Counting `customer_id` instead of real customers | Counting the same payment three times |
 
 ## 4. How I tested it
 
@@ -142,7 +198,7 @@ four versions of the harness:
 | + both | yes | yes |
 
 **Questions with known answers.** I used 20 business questions per exam. Six are
-ordinary questions, and 14 contain one of the traps. The correct answers were
+ordinary, and 14 contain one of the traps. The correct answers were
 calculated in Python and compared with a second calculation in SQL.
 
 **Two exams.** This is the most important part of the test:
