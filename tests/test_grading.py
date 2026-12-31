@@ -6,6 +6,7 @@ import pytest
 from exam.final_questions import FINAL_QUESTIONS
 from exam.grading import grade
 from exam.questions import QUESTIONS, Question
+from exam.second_final_questions import SECOND_FINAL_QUESTIONS
 
 NUMBER = Question(1, "double counting", "Total paid?", lambda t: 1234.5, lambda t: 2469.0)
 TEXT = Question(2, "none", "Which month?", lambda t: "2017-01")
@@ -44,4 +45,14 @@ def test_final_exam_has_new_questions_and_the_same_mix():
     assert not {q.text for q in QUESTIONS} & {q.text for q in FINAL_QUESTIONS}
     assert Counter(q.trap for q in FINAL_QUESTIONS) == Counter(q.trap for q in QUESTIONS)
     for q in FINAL_QUESTIONS:
+        assert (q.mistake is None) == (q.trap == "none")
+
+
+def test_second_final_exam_has_40_new_questions_and_the_same_mix():
+    assert [q.id for q in SECOND_FINAL_QUESTIONS] == list(range(41, 81))
+    old = {q.text for q in QUESTIONS + FINAL_QUESTIONS}
+    assert not old & {q.text for q in SECOND_FINAL_QUESTIONS}
+    old_mix = Counter(q.trap for q in QUESTIONS + FINAL_QUESTIONS)
+    assert Counter(q.trap for q in SECOND_FINAL_QUESTIONS) == old_mix
+    for q in SECOND_FINAL_QUESTIONS:
         assert (q.mistake is None) == (q.trap == "none")

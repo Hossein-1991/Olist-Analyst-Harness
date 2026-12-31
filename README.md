@@ -285,6 +285,7 @@ Olist-Analyst-Harness/
 ├── exam/
 │   ├── questions.py               # practice exam: 20 questions, answers and typical mistakes
 │   ├── final_questions.py         # final exam: 20 new questions, used only once
+│   ├── second_final_questions.py  # second final exam: 40 new questions for version 2
 │   ├── run_exam.py                # lets one harness version take an exam, saves the logs
 │   ├── grading.py                 # grades answers: correct, trap, wrong or no answer
 │   ├── compare.py                 # compares the results of several versions
