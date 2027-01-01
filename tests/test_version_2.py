@@ -9,6 +9,7 @@ from harness.agent import run_agent
 from harness.model import Reply
 from harness.prompt import build_instructions
 from harness.sandbox import Sandbox
+from harness.versions import set_up
 
 ORDERS = pd.DataFrame({
     "order_id": range(20),
@@ -150,3 +151,14 @@ def test_difference_between_versions():
     average, low, high = difference(results, "old", "new")
     assert average == 21 and 0 < low < 21 < high
     assert difference(results, "old", "old") == (0, 0, 0)
+
+
+def test_basic_version_has_no_help(monkeypatch):
+    monkeypatch.setattr("harness.prompt.LINKS", [])
+    model = PretendModel({})
+    tables = {"orders": ORDERS, "customers": CUSTOMERS}
+    basic = set_up("basic", model, tables, seed=1)
+    assert "BUSINESS DEFINITIONS" not in basic["instructions"]
+    assert "CHECK" not in basic["sandbox"].run("print(orders.groupby('customer_id').size().mean())")
+    assert not basic["review"] and not basic["announce_end"] and not model.thinking
+    assert "BUSINESS DEFINITIONS" in set_up("v1", model, tables)["instructions"]

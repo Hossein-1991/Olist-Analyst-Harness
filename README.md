@@ -85,15 +85,39 @@ types of traps:
 | Trap | Example from the data |
 |---|---|
 | **Double counting** | Joining items with payments repeats the payments, as shown above |
-| **Unclear words** | `customer_id` is different for every order. If you use it to count customers who came back, you get 0. The correct number is 2,997 |
+| **Unclear words** | A name does not mean what you expect. `customer_id` sounds like one number per person, but it is a new number for every order (see below) |
 | **Incomplete months** | September 2018 has only 16 orders because the data ends there. It looks as if sales collapsed |
 | **Lost rows** | 775 orders have no items. They disappear when you join the two tables, which changes averages and percentages |
 
+**More about `customer_id`.** These are three real orders from the same person:
+
+| Order date | `customer_id` | `customer_unique_id` |
+|---|---|---|
+| 5 September 2017 | 0bf8bf19... | 8d50f5ea... |
+| 21 May 2018 | a8fabc80... | 8d50f5ea... |
+| 7 August 2018 | 897b7f72... | 8d50f5ea... |
+
+The `customer_id` is different every time, so this person looks like three different
+customers. Only `customer_unique_id` stays the same. If you count customers who came back
+with `customer_id`, you get **0**. With `customer_unique_id`, you get the correct number,
+**2,997**.
+
 ## 2. What the harness does
 
-The model has never seen the shop's data, and it cannot open files or run code. The
-harness stands between the model and the data. Its job is to take a business question,
-let the model work on it, and return an answer.
+A language model can only read text and write text. It can *write* Python code, but it
+cannot *run* it, and it cannot open the shop's files. Alone, it could only guess our
+revenue.
+
+The harness stands between the model and the data. It takes a business question, lets the
+model work on it, and returns an answer.
+
+**What does the model see of the data?** It never gets the complete tables. They are too
+big: the orders table alone has 99,441 rows. It sees only:
+
+- **a description:** the names of the tables and columns, the number of rows, and one
+  example value per column
+- **the output of its own code:** for example one number, or the first five rows of a
+  table (at most 3,000 characters)
 
 ### The questions
 
@@ -137,16 +161,47 @@ The harness did its job here: it helped the model repair a crash. But the answer
 **wrong**. The correct value is 79,644.90. The model joined items with payments and
 counted some freight values several times. Nothing crashed, so nobody noticed.
 
-This simple version is called the **basic harness**. The next section shows how I
-tried to prevent such mistakes.
+### The basic harness and the versions built on it
+
+What you have just seen is the **basic harness**. It does only what the model needs to
+work with the data at all. It does nothing to prevent wrong answers.
+
+The definitions, the checks and the final review in the next sections are **extra parts**,
+added to the basic harness one after the other:
+
+| What the harness does | No harness | Basic | Version 1 | Version 2 |
+|---|---|---|---|---|
+| Describes the tables | no | yes | yes | yes |
+| Runs the code and sends back the result or the error | no | yes | yes | yes |
+| Stops after 8 replies and saves the conversation | no | yes | yes | yes |
+| Explains what the shop's words mean (definitions) | no | no | yes | improved |
+| Warns about suspicious steps (checks) | no | no | 3 checks | 6 checks |
+| Asks the model to review its answer | no | no | no | yes |
+
+The basic harness is also my **starting point for the comparison**. Only with its score
+can I say how much the extra parts help.
 
 ## 3. Version 1: definitions and checks
 
 ### Definitions: tell the model what words mean
 
-"Revenue" can mean everything customers paid, or only the prices of delivered
-products. Both can be calculated correctly, so the model has to be told which one I
-mean. I added three short rules to its instructions, with the note "always follow them":
+Take the question "What was our revenue?" and a shop with only two orders:
+
+| Order | Product price | Delivery fee | Customer paid | Status |
+|---|---|---|---|---|
+| A | 50 | 10 | 60 | delivered |
+| B | 30 | 5 | 35 | canceled |
+
+- If revenue means **everything customers paid**, the answer is 60 + 35 = **95**.
+- If revenue means **the prices of delivered products**, the answer is **50**. The
+  delivery fees and the canceled order do not count.
+
+In the real data, March 2018 gives 1,159,652 with the first meaning and 953,356 with the
+second. Neither number is a calculation mistake. They answer two different questions, and
+the model cannot know which one the shop means. A company has to decide this. In this
+project, revenue has the second meaning.
+
+I added three short rules to the model's instructions, with the note "always follow them":
 
 - **Revenue** is the sum of item prices in delivered orders, without freight.
 - **A customer** is identified by `customer_unique_id`, not by `customer_id`.
@@ -354,10 +409,15 @@ made the test stricter:
   [published](https://github.com/Hossein-1991/Olist-Analyst-Harness/commit/faa71a9)
   before the test. For six of them, I did not think about traps at all, only about what
   a shop manager would want to know.
-- **Three runs for every version,** because the model does not always give the same
-  answer. Version 1 once got 12 of 20 questions right, and 15 of the same 20 in another
-  run.
+- **Three runs for every version.** The model does not always give the same answer.
+  Version 1 once got 12 of 20 questions right, and 15 of the same 20 in another run. So
+  every version took the whole exam three times.
 - **The comparison was fixed before the test:** version 1 against version 2 with thinking.
+
+**Which of the three answers counts?** All of them. Every run is a complete exam with its
+own score, and the three scores are averaged. For version 2 with thinking, this is
+(37 + 35 + 35) / 3 = 35.7. The harness does not pick the best of the three answers. The
+runs are only for measuring: a shop manager would ask once and get one answer.
 
 ### Result
 
@@ -369,14 +429,35 @@ made the test stricter:
 | Version 2 without thinking | 34 | 36 | 35 | 35.0 of 40 | 14 of 120 | 17 min |
 | **Version 2 with thinking** | 37 | 35 | 35 | **35.7 of 40** | **13 of 120** | 41 min |
 
-**How sure is this?** Version 2 with thinking answers 6 more questions correctly than
-version 1. But with 40 other questions, the gain could be larger or smaller. To estimate
-this, I let the computer draw 40 questions at random from the exam, 10,000 times (some
-questions appear twice, others not at all), and looked at the gain each time. In 95% of
-the draws, it was between **2.3 and 10 questions**. This range does not contain 0, so
-luck alone is an unlikely explanation. (This method is called *bootstrap*.)
+### How sure is this?
 
-Also, even the worst run of version 2 is better than the best run of version 1.
+Version 2 with thinking answers 6 more questions correctly than version 1. But maybe I
+was lucky with my 40 questions, and they happen to suit version 2. With 40 other
+questions, the gain could be 3, or 9, or even 0.
+
+I cannot write thousands of new exams, but the computer can imitate them:
+
+1. Write each of the 40 questions on a card, together with how much better version 2 was
+   on this question.
+2. Put all cards in a bag. Draw one card, note it, and **put it back**. Do this 40 times.
+   This gives one imaginary exam. Some questions are in it twice, others not at all.
+3. Calculate the gain of version 2 in this imaginary exam.
+4. Repeat this 10,000 times.
+
+![The gain of version 2 in 10,000 imaginary exams](images/how_sure.png)
+
+**How to read this:** each bar shows how many imaginary exams had that gain. Most are
+around 6. In 95% of them (orange), the gain was between **2.3 and 10 questions**. In only 7
+of the 10,000 exams, version 2 was not better. So it is very unlikely that version 2 won
+just because of a lucky choice of questions.
+
+This says nothing about completely different kinds of questions, because all cards come
+from my own exam. (In statistics, this method is called *bootstrap*, and the orange range
+is a *95% confidence interval*.)
+
+There is a second sign: even the worst run of version 2 is better than the best run of version 1.
+
+### Results by type of question
 
 Version 2 was better in every group of questions:
 
@@ -427,8 +508,12 @@ promised day looks late. Version 2 with thinking made this mistake in all three 
 - The three new checks gave a warning in only 2 of 240 conversations in the second final
   exam, and both answers were correct anyway. So I have no evidence that the new checks
   help. Most of the gain probably comes from the better definitions and the final review.
-- I did not run the basic harness on the 40 new questions, so I do not know the full
-  distance from the basic harness to version 2.
+- In the second final exam, I compared version 2 only with version 1. The basic harness
+  has not answered these 40 questions yet, so the total effect of all extra parts is not
+  known. [Notebook 08](notebooks/08_basic_on_new_questions.ipynb) is prepared for this.
+- The Olist data is public, so the model may remember parts of it from its training. In a
+  few conversations it wrote things like "typically in the Olist dataset". On a company's
+  private data, the results could be different.
 
 **Ideas for later:** test every change alone, other models, and an outside benchmark
 such as [DABstep](https://huggingface.co/spaces/adyen/DABstep).
@@ -527,7 +612,7 @@ Olist-Analyst-Harness/
 │   ├── model.py                   # loads Qwen and sends it messages
 │   ├── checks.py                  # version 1: warns about double counting, lost rows and incomplete months
 │   ├── more_checks.py             # version 2: three more checks
-│   ├── versions.py                # the settings of version 1 and version 2, with and without thinking
+│   ├── versions.py                # the settings of the basic harness, version 1 and version 2
 │   ├── sandbox.py                 # runs the model's code in a separate process
 │   └── agent.py                   # the loop: ask the model, run its code, show the result, ask for a review
 ├── exam/
@@ -537,7 +622,7 @@ Olist-Analyst-Harness/
 │   ├── run_exam.py                # lets one harness version take an exam, saves the logs
 │   ├── grading.py                 # grades answers: correct, trap, wrong or no answer
 │   ├── compare.py                 # compares versions, also over several runs
-│   └── make_chart.py              # grades all saved answers and draws the two charts
+│   └── make_chart.py              # grades all saved answers and draws the charts
 ├── notebooks/
 │   ├── 01_know_the_data.ipynb     # step 1: the tables, their links and the traps in them
 │   ├── 02_the_exam.ipynb          # step 2: the questions, the answers and the grader
@@ -545,7 +630,8 @@ Olist-Analyst-Harness/
 │   ├── 04_definitions_and_checks.ipynb  # steps 4 and 5: four versions compared (needs a GPU)
 │   ├── 05_final_exam.ipynb        # step 6: the first final exam (needs a GPU)
 │   ├── 06_version_2.ipynb         # step 7: version 2 on all 40 old questions (needs a GPU)
-│   └── 07_second_final_exam.ipynb # step 8: the second final exam (needs a GPU)
+│   ├── 07_second_final_exam.ipynb # step 8: the second final exam (needs a GPU)
+│   └── 08_basic_on_new_questions.ipynb  # step 9: the basic harness on the same questions (needs a GPU, no results yet)
 ├── tests/
 │   ├── test_data.py               # tests data.py on tiny made-up tables
 │   ├── test_grading.py            # tests the grader and the exams
@@ -558,7 +644,8 @@ Olist-Analyst-Harness/
 │   └── second_final/              # second final exam: nine files, three runs of three versions
 ├── images/
 │   ├── first_experiment.png       # the chart for version 1
-│   └── second_experiment.png      # the chart for version 2
+│   ├── second_experiment.png      # the chart for version 2
+│   └── how_sure.png               # the gain of version 2 in 10,000 imaginary exams
 ├── data/                          # put the CSV files here (not uploaded to GitHub)
 ├── requirements.txt               # Python packages
 └── LICENSE                        # MIT licence for the code
@@ -566,28 +653,81 @@ Olist-Analyst-Harness/
 
 ## 11. Run it yourself
 
+There are three ways to use this project. The difference is what your computer needs.
+
+| What you want | What you need | How |
+|---|---|---|
+| **A. Look at the results** | Only a browser | Open the [notebooks](notebooks/) here on GitHub. Notebooks 01 to 07 show their results |
+| **B. Check my results** | A normal computer with Python, no GPU | Run the tests, grade the saved answers again, draw the charts |
+| **C. Let the model answer questions** | A GPU with 24 GB of memory | Google Colab with an L4 GPU |
+
+### B. Check my results on a normal computer
+
+The model's answers are saved in `results/`, so you do not need the model to grade them.
+Open a terminal and run:
+
 ```
 git clone https://github.com/Hossein-1991/Olist-Analyst-Harness
 cd Olist-Analyst-Harness
 pip install -r requirements.txt
 ```
 
-**Without a GPU** you can run the tests, grade all saved answers again and draw the
-charts, and use notebooks 01 and 02:
+Then choose what you want to do:
 
-```
-python -m pytest
-python -m exam.make_chart
-jupyter notebook
-```
-
-**With a GPU** you can also let the model answer questions, in notebooks 03 to 07. It
-needs about 24 GB of GPU memory, such as the L4 in Google Colab. The notebooks can load
-the saved answers from `results/`. Delete those files if you want the model to answer
-again.
+| Command | What it does |
+|---|---|
+| `python -m pytest` | Tests the code with small made-up tables |
+| `python -m exam.make_chart` | Grades all saved answers again, prints the scores and draws the charts |
+| `jupyter notebook` | Opens the notebooks. 01 and 02 run without a GPU |
 
 The data is downloaded from Kaggle automatically, unless the CSV files are already in
 `data/`.
+
+### C. Let the model answer questions in Google Colab
+
+You do not have to install anything on your computer. An L4 GPU in Colab usually costs
+money (compute units).
+
+**Ask your own question.** Open a new notebook on
+[colab.research.google.com](https://colab.research.google.com), choose *Runtime → Change
+runtime type → L4 GPU*, and run these two cells:
+
+```python
+!git clone https://github.com/Hossein-1991/Olist-Analyst-Harness
+%cd Olist-Analyst-Harness
+%pip install -q -U "transformers>=5.9" accelerate kagglehub
+```
+
+```python
+from harness.agent import run_agent, show_conversation
+from harness.data import download, load_tables
+from harness.model import QwenModel
+from harness.versions import set_up
+
+tables = load_tables(download())
+model = QwenModel()
+settings = set_up("v2_no_thinking", model, tables)
+
+log = run_agent("Which state has the most customers?", model, **settings)
+print(log["answer"])
+show_conversation(log)   # every step: code, results, warnings, review
+```
+
+Change the question and run the last three lines again to ask something else. The model is
+wrong in about 1 of 9 answers, so look at its code before you trust a number.
+
+**Repeat my experiments.** Open a notebook in Colab, choose the L4 GPU, and run all cells:
+[03](https://colab.research.google.com/github/Hossein-1991/Olist-Analyst-Harness/blob/main/notebooks/03_basic_harness.ipynb) ·
+[04](https://colab.research.google.com/github/Hossein-1991/Olist-Analyst-Harness/blob/main/notebooks/04_definitions_and_checks.ipynb) ·
+[05](https://colab.research.google.com/github/Hossein-1991/Olist-Analyst-Harness/blob/main/notebooks/05_final_exam.ipynb) ·
+[06](https://colab.research.google.com/github/Hossein-1991/Olist-Analyst-Harness/blob/main/notebooks/06_version_2.ipynb) ·
+[07](https://colab.research.google.com/github/Hossein-1991/Olist-Analyst-Harness/blob/main/notebooks/07_second_final_exam.ipynb) ·
+[08](https://colab.research.google.com/github/Hossein-1991/Olist-Analyst-Harness/blob/main/notebooks/08_basic_on_new_questions.ipynb)
+
+- Notebooks 06 to 08 save new answers in your Google Drive.
+- Notebooks 03 to 05 find my saved answers in `results/` and only show them. Delete the
+  file of a version, for example `results/checks.json`, if you want the model to answer
+  again.
 
 **Safety:** the sandbox protects against crashes and endless loops, not against
 attacks. Run the model's code in Colab or Docker, not directly on your own computer.
@@ -602,6 +742,7 @@ attacks. Run the model's code in Colab or Docker, not directly on your own compu
 | **Silent error** | A wrong answer without any error message or warning |
 | **Trap** | A place in the data where normal-looking code gives a wrong number |
 | **Sandbox** | A separate process that runs the model's code, so that a crash does not stop the program |
+| **Basic harness** | The harness without extra help: it describes the tables, runs the code and sends back the result |
 | **Definition** | A rule in the instructions that says what a business word means |
 | **Check** | A function that watches the model's code while it runs and warns about risky steps |
 | **Practice exam** | Questions used to improve the harness. In machine learning: development set |

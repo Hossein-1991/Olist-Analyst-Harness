@@ -5,8 +5,9 @@ Run from the project folder:  python -m exam.make_chart
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+import numpy as np
 
-from exam.compare import difference, load_results, load_runs, score_per_run, summary
+from exam.compare import difference, gains, load_results, load_runs, score_per_run, summary
 from exam.final_questions import FINAL_QUESTIONS
 from exam.questions import QUESTIONS
 from exam.second_final_questions import SECOND_FINAL_QUESTIONS
@@ -73,6 +74,31 @@ def draw_second(scores, file):
     finish(fig, ax, "Version 2: a clear improvement on 40 new questions", file, top=0.88)
 
 
+def draw_gains(results, before, after, file):
+    """Show the gain in 10,000 imaginary exams, and the range with 95% of them."""
+    gain, imaginary = gains(results, before, after)
+    _, low, high = difference(results, before, after)
+    whole = np.round(imaginary)  # group the gains to whole questions
+    values, counts = np.unique(whole, return_counts=True)
+    fig, ax = plt.subplots(figsize=(8, 3.9), dpi=200)
+    inside = (values >= low) & (values <= high)
+    ax.bar(values[inside], counts[inside], 0.86, color=FINAL_COLOR, label="The middle 95% of the exams", zorder=2)
+    ax.bar(values[~inside], counts[~inside], 0.86, color="#c9c9c9", label="The other 5%", zorder=2)
+    top = counts.max()
+    ax.set_xlim(min(values.min(), 0) - 1.2, values.max() + 1)
+    ax.set_ylim(0, top * 1.16)
+    ax.axvline(0, color=INK, linewidth=1.2, linestyle=(0, (4, 3)), zorder=3)
+    ax.text(0.15, top * 1.08, "0 = no improvement", color=INK, fontsize=9.5)
+    ax.set_xlabel("Gain of version 2 in an imaginary exam (questions of 40)", color=GRAY, fontsize=9.5)
+    ax.set_ylabel("Number of exams", color=GRAY, fontsize=9.5)
+    ax.tick_params(length=0, colors=GRAY, labelsize=9)
+    ax.set_xticks(range(int(min(values.min(), 0)) // 2 * 2, int(values.max()) + 1, 2))
+    ax.grid(axis="y", color=GRID, linewidth=0.8, zorder=0)
+    ax.spines[:].set_visible(False)
+    finish(fig, ax, "Version 2 is better in almost all of 10,000 imaginary exams", file, top=0.89)
+    print(f"Imaginary exams in which {after} is not better: {(imaginary <= 1e-9).mean():.2%}")
+
+
 def main():
     plt.rcParams["font.family"] = "DejaVu Sans"
     has_files = all((ROOT / "data" / f).exists() for f in FILES.values())
@@ -92,6 +118,7 @@ def main():
         average, low, high = difference(second, "v1", after)
         print(f"v1 -> {after}: {average:+} questions of 40 (95% interval {low:+} to {high:+})")
     draw_second(scores, ROOT / "images" / "second_experiment.png")
+    draw_gains(second, "v1", "v2", ROOT / "images" / "how_sure.png")
 
 
 if __name__ == "__main__":

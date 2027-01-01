@@ -83,15 +83,24 @@ def share_correct(results):
     return correct.pivot_table(index="id", columns="version", values="correct", aggfunc="mean", sort=False)
 
 
-def difference(results, before, after, repeats=10_000):
-    """How many more questions does `after` get right, and how sure are we?
+def gains(results, before, after, repeats=10_000):
+    """The gain of `after` in many imaginary exams (bootstrap).
 
-    Returns the average difference and a 95% interval (bootstrap): we draw the
-    questions again and again at random, and look how much the difference
-    changes. If the interval contains 0, the difference may be luck.
+    Every imaginary exam has as many questions as the real one, drawn at random
+    from the real questions. The same question can be drawn more than once.
     """
     shares = share_correct(results)
     change = (shares[after] - shares[before]).to_numpy(dtype=float)
     draws = np.random.default_rng(0).choice(change, size=(repeats, len(change)))
-    low, high = np.percentile(draws.sum(axis=1), [2.5, 97.5])
-    return round(change.sum(), 1), round(low, 1), round(high, 1)
+    return change.sum(), draws.sum(axis=1)
+
+
+def difference(results, before, after, repeats=10_000):
+    """How many more questions does `after` get right, and how sure are we?
+
+    Returns the real gain and the range that contains 95% of the gains in the
+    imaginary exams. If this range contains 0, the gain may be luck.
+    """
+    gain, imaginary = gains(results, before, after, repeats)
+    low, high = np.percentile(imaginary, [2.5, 97.5])
+    return round(gain, 1), round(low, 1), round(high, 1)
