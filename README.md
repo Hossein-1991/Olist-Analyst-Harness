@@ -9,13 +9,17 @@ program runs the code, and the model reads the result and answers.
 The model often gives answers that look fine but are wrong. I built a program around
 it that prevents or catches some of these mistakes, and I measured how well it works.
 
-**The short answer:** yes, but it took two attempts.
+**The short answer:** yes. This is the result on 40 new questions, with the same model in
+all three rows:
 
-- **Version 1** looked great on the questions I used while building it. On new
-  questions, most of the improvement was gone.
-- **Version 2** was built after I studied those mistakes. On 40 new questions, it
-  answered **89%** correctly, compared with **74%** for version 1. The number of wrong
-  answers fell by more than half.
+| The program around the model | Correct answers |
+|---|---|
+| **Basic harness:** only runs the model's code | 51% |
+| **Version 1:** also explains the shop's words and warns about risky steps | 74% |
+| **Version 2:** improved after studying the mistakes of version 1 | **89%** |
+
+It took two attempts. In a first, smaller test with new questions, version 1 was hardly
+better than the basic harness. That is why I built version 2 and a larger test.
 
 About 1 in 9 answers is still wrong, so a person should check important results.
 
@@ -24,7 +28,7 @@ largest GPU I could use. The questions, all answers and the exact settings are i
 repo, so the results can serve as a [baseline](#9-setup-and-baseline) for further
 research.
 
-### The project in 8 steps
+### The project in 9 steps
 
 | Step | What I did | What came out | Notebook |
 |---|---|---|---|
@@ -35,6 +39,7 @@ research.
 | 6 | Tested version 1 on 20 new questions | Only 12 of 20 correct | [05](notebooks/05_final_exam.ipynb) |
 | 7 | Studied the mistakes and built **version 2** | 36 of the 40 old questions correct | [06](notebooks/06_version_2.ipynb) |
 | 8 | Tested both versions on 40 new questions, three times each | Version 1: 74%, version 2: **89%** | [07](notebooks/07_second_final_exam.ipynb) |
+| 9 | Gave the same 40 questions to the basic harness, to see how much all parts help together | Basic harness: 51% | [08](notebooks/08_basic_on_new_questions.ipynb) |
 
 **Contents:** [1 The problem](#1-the-problem-wrong-answers-that-look-right) ·
 [2 What the harness does](#2-what-the-harness-does) ·
@@ -413,6 +418,8 @@ made the test stricter:
   Version 1 once got 12 of 20 questions right, and 15 of the same 20 in another run. So
   every version took the whole exam three times.
 - **The comparison was fixed before the test:** version 1 against version 2 with thinking.
+- **The basic harness was added later,** when the other results were already known. It is
+  still the same as in step 3, and nobody used the new questions to change it.
 
 **Which of the three answers counts?** All of them. Every run is a complete exam with its
 own score, and the three scores are averaged. For version 2 with thinking, this is
@@ -421,10 +428,11 @@ runs are only for measuring: a shop manager would ask once and get one answer.
 
 ### Result
 
-![Correct answers of version 1 and version 2 on 40 new questions](images/second_experiment.png)
+![Correct answers of the basic harness, version 1 and version 2 on 40 new questions](images/second_experiment.png)
 
 | Version | Run 1 | Run 2 | Run 3 | Average | Silent errors in all runs | Time per exam |
 |---|---|---|---|---|---|---|
+| Basic harness | 21 | 20 | 20 | 20.3 of 40 | 59 of 120 | 7 min |
 | Version 1 | 27 | 32 | 30 | 29.7 of 40 | 29 of 120 | 12 min |
 | Version 2 without thinking | 34 | 36 | 35 | 35.0 of 40 | 14 of 120 | 17 min |
 | **Version 2 with thinking** | 37 | 35 | 35 | **35.7 of 40** | **13 of 120** | 41 min |
@@ -459,19 +467,37 @@ There is a second sign: even the worst run of version 2 is better than the best 
 
 ### Results by type of question
 
-Version 2 was better in every group of questions:
+| Type of question | Number | Basic harness | Version 1 | Version 2 with thinking |
+|---|---|---|---|---|
+| Ordinary | 12 | 89% | 83% | 89% |
+| Double counting | 10 | 63% | 83% | 97% |
+| Lost rows | 4 | 58% | 58% | 83% |
+| Unclear words | 8 | 12% | 62% | 92% |
+| Incomplete months | 6 | 0% | 67% | 78% |
 
-| Type of question | Version 1 | Version 2 with thinking |
-|---|---|---|
-| Ordinary | 83% | 89% |
-| Unclear words | 62% | 92% |
-| Double counting | 83% | 97% |
-| Incomplete months | 67% | 78% |
-| Lost rows | 58% | 83% |
+**Ordinary questions** do not need a better harness. The basic one is already as good as
+version 2. All the improvement is in the questions with a trap.
 
 **An example:** "How many orders has our most frequent customer placed?" Version 1
 answered 1 in two of three runs, because it counted `customer_id`. Version 2 found the
-correct answer, 17, every time.
+correct answer, 17, every time. The basic harness answered 1 in all three runs.
+
+### Is the comparison with the basic harness fair?
+
+Only partly. Nobody told the basic harness what "revenue" means in this project, or which
+months are complete. In the 14 questions about unclear words and incomplete months, it
+often had to guess. So I also looked at the two groups separately:
+
+| Questions | Basic harness | Version 1 | Version 2 with thinking |
+|---|---|---|---|
+| 14 questions that depend on the shop's own rules | 7% | 64% | 86% |
+| 26 other questions | 74% | 79% | 91% |
+
+- **Most of the gain is in the first group.** Here the harness mainly gives the model
+  *information* that it did not have before.
+- **In the second group, the gain is smaller but still there.** Version 2 answers 4.3 of
+  these 26 questions more than the basic harness (95% of the imaginary exams: 1.3 to 7.7).
+  For version 1, the gain is only 1.3 questions, and that could be luck.
 
 ## 7. What I learned
 
@@ -480,6 +506,14 @@ gave it questions it had not been built for.
 
 **One run is not enough.** The same version can get 27 questions right in one run and
 32 in the next. Small differences between single runs mean nothing.
+
+**A small test can also hide an improvement.** With 20 questions and one run, version 1
+was only 2 answers better than the basic harness, which could have been luck. With 40 other
+questions and three runs, it was 9 answers better (95% of the imaginary exams: 4 to 15).
+
+**Tell the model the rules of the company.** Half of the basic harness's answers were
+wrong, and two thirds of these mistakes were in questions that depend on the shop's own
+rules. A model cannot know what a shop means by "revenue" unless someone tells it.
 
 **How you write a rule matters.** In version 1, "always follow them" made the model use
 the revenue rule in the wrong places. Version 2 says when a rule applies, and questions
@@ -508,9 +542,6 @@ promised day looks late. Version 2 with thinking made this mistake in all three 
 - The three new checks gave a warning in only 2 of 240 conversations in the second final
   exam, and both answers were correct anyway. So I have no evidence that the new checks
   help. Most of the gain probably comes from the better definitions and the final review.
-- In the second final exam, I compared version 2 only with version 1. The basic harness
-  has not answered these 40 questions yet, so the total effect of all extra parts is not
-  known. [Notebook 08](notebooks/08_basic_on_new_questions.ipynb) is prepared for this.
 - The Olist data is public, so the model may remember parts of it from its training. In a
   few conversations it wrote things like "typically in the Olist dataset". On a company's
   private data, the results could be different.
@@ -536,13 +567,13 @@ allow larger models and more runs. I could not test that.
 
 ### Settings
 
-| Setting | First test (steps 3 to 6) | Second final exam (step 8) |
+| Setting | First test (steps 3 to 6) | Second final exam (steps 8 and 9) |
 |---|---|---|
 | Model | Qwen3.5-9B, not trained or changed | the same |
 | Number format | bfloat16 (16 bits per number, not compressed further) | the same |
 | Runs per question | 1 | 3 |
 | Random choices | none, always the most likely word | small: temperature 0.6, top_p 0.95, top_k 20, seeds 1, 2 and 3 |
-| Questions at the same time | 1 | 8, and 4 after the memory ran out |
+| Questions at the same time | 1 | 8, and 4 after the memory ran out. Basic harness: 4 |
 | Replies per question | at most 8 | at most 8 |
 | Length of a reply | at most 1,024 tokens | the same, plus up to 2,048 tokens for thinking |
 | Time limit for the model's code | 60 seconds | the same |
@@ -558,13 +589,13 @@ later). I did not record the exact number.
 
 40 new questions, three runs, so 120 answers per version:
 
-| | Version 1 | Version 2 without thinking | Version 2 with thinking |
-|---|---|---|---|
-| **Correct answers** | 74.2% | 87.5% | **89.2%** |
-| Silent errors | 24.2% | 11.7% | 10.8% |
-| No answer | 1.7% | 0.8% | 0% |
-| GPU time per question | 18 seconds | 26 seconds | 62 seconds |
-| Tokens per question | 5,600 | 8,400 | 10,200 |
+| | Basic harness | Version 1 | Version 2 without thinking | Version 2 with thinking |
+|---|---|---|---|---|
+| **Correct answers** | 50.8% | 74.2% | 87.5% | **89.2%** |
+| Silent errors | 49.2% | 24.2% | 11.7% | 10.8% |
+| No answer | 0% | 1.7% | 0.8% | 0% |
+| GPU time per question | 11 seconds | 18 seconds | 26 seconds | 62 seconds |
+| Tokens per question | 4,400 | 5,600 | 8,400 | 10,200 |
 
 If you want one number to beat, take **87.5%** for a fast version and **89.2%** without a
 time limit.
@@ -601,7 +632,11 @@ new questions, as I did.
 ## 10. The code
 
 The notebooks explain the project step by step, so they are the best place to start.
-Notebooks 03 to 07 show real results and conversations with the model.
+Notebooks 03 to 08 show real results and conversations with the model.
+
+**Libraries:** the harness is about 800 lines of normal Python, without an agent framework.
+`transformers` loads and runs the model, and `pandas` works with the tables. The loop, the
+sandbox and the checks are my own functions, so every step can be read and changed.
 
 ```
 Olist-Analyst-Harness/
@@ -631,7 +666,7 @@ Olist-Analyst-Harness/
 │   ├── 05_final_exam.ipynb        # step 6: the first final exam (needs a GPU)
 │   ├── 06_version_2.ipynb         # step 7: version 2 on all 40 old questions (needs a GPU)
 │   ├── 07_second_final_exam.ipynb # step 8: the second final exam (needs a GPU)
-│   └── 08_basic_on_new_questions.ipynb  # step 9: the basic harness on the same questions (needs a GPU, no results yet)
+│   └── 08_basic_on_new_questions.ipynb  # step 9: the basic harness on the same questions (needs a GPU)
 ├── tests/
 │   ├── test_data.py               # tests data.py on tiny made-up tables
 │   ├── test_grading.py            # tests the grader and the exams
@@ -641,7 +676,7 @@ Olist-Analyst-Harness/
 ├── results/                       # practice exam: every conversation, one file per version
 │   ├── final/                     # first final exam: the same
 │   ├── version_2_practice/        # version 2: the 40 old questions, one file per setting
-│   └── second_final/              # second final exam: nine files, three runs of three versions
+│   └── second_final/              # second final exam: twelve files, three runs of four versions
 ├── images/
 │   ├── first_experiment.png       # the chart for version 1
 │   ├── second_experiment.png      # the chart for version 2
@@ -657,7 +692,7 @@ There are three ways to use this project. The difference is what your computer n
 
 | What you want | What you need | How |
 |---|---|---|
-| **A. Look at the results** | Only a browser | Open the [notebooks](notebooks/) here on GitHub. Notebooks 01 to 07 show their results |
+| **A. Look at the results** | Only a browser | Open the [notebooks](notebooks/) here on GitHub. Notebooks 01 to 08 show their results |
 | **B. Check my results** | A normal computer with Python, no GPU | Run the tests, grade the saved answers again, draw the charts |
 | **C. Let the model answer questions** | A GPU with 24 GB of memory | Google Colab with an L4 GPU |
 

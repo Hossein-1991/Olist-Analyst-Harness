@@ -18,7 +18,7 @@ INK, GRAY, GRID = "#191919", "#666666", "#e3e3e3"
 PRACTICE_COLOR, FINAL_COLOR = "#257de0", "#f47230"  # orange always means: new questions
 
 FIRST = {"basic": "Basic harness", "definitions": "+ definitions", "checks": "+ checks", "both": "+ both (version 1)"}
-SECOND = {"v1": "Version 1", "v2_no_thinking": "Version 2\nwithout thinking", "v2": "Version 2\nwith thinking"}
+SECOND = {"basic": "Basic harness", "v1": "Version 1", "v2_no_thinking": "Version 2\nwithout thinking", "v2": "Version 2\nwith thinking"}
 RUNS = [1, 2, 3]
 
 
@@ -60,7 +60,7 @@ def draw_first(practice, final, file):
 
 def draw_second(scores, file):
     """`scores` is the table from score_per_run: one row per version, one column per run."""
-    fig, ax = plt.subplots(figsize=(8, 3.6), dpi=200)
+    fig, ax = plt.subplots(figsize=(8, 4.2), dpi=200)
     averages = scores["average"].tolist()
     ax.barh(range(len(averages)), averages, 0.42, color=FINAL_COLOR, label="Average of three runs", zorder=2)
     for number, run in enumerate(c for c in scores.columns if c != "average"):
@@ -71,7 +71,7 @@ def draw_second(scores, file):
     for i, value in enumerate(averages):
         ax.text(0.6, i, f"{value:.1f}", va="center", color=INK, fontsize=11, fontweight="bold")
     style(ax, list(SECOND.values()), 40, 10)
-    finish(fig, ax, "Version 2: a clear improvement on 40 new questions", file, top=0.88)
+    finish(fig, ax, "40 new questions: from 20 correct answers to 36 with version 2", file, top=0.9)
 
 
 def draw_gains(results, before, after, file):
@@ -114,9 +114,9 @@ def main():
     scores = score_per_run(second)
     print("\n\nSECOND EXPERIMENT\n\nCorrect answers of 40\n", scores.round(1), sep="")
     print("\nTotals of three runs\n", summary(second), sep="")
-    for after in ("v2_no_thinking", "v2"):
-        average, low, high = difference(second, "v1", after)
-        print(f"v1 -> {after}: {average:+} questions of 40 (95% interval {low:+} to {high:+})")
+    for before, after in [("basic", "v1"), ("basic", "v2"), ("v1", "v2_no_thinking"), ("v1", "v2")]:
+        average, low, high = difference(second, before, after)
+        print(f"{before} -> {after}: {average:+} questions of 40 (95% interval {low:+} to {high:+})")
     draw_second(scores, ROOT / "images" / "second_experiment.png")
     draw_gains(second, "v1", "v2", ROOT / "images" / "how_sure.png")
 
